@@ -5,7 +5,7 @@ import { loadConfig, saveConfig, configExists, getConfigPath } from './config.js
 import { createCloudProvider, notesDirFor } from './cloud/factory.js';
 import { NoteService } from './note/service.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 
 function printHelp(): void {
   const text = `

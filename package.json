@@ -1,6 +1,6 @@
 {
   "name": "cli-inbox-reader",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "CLI tool that lets AI agents read and write your inBox notes from S3/WebDAV. No MCP needed, just a command.",
   "type": "module",
   "bin": {
