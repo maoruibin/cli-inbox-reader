@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const CONFIG_DIR = join(homedir(), '.inbox-cli');
@@ -49,7 +49,7 @@ export function loadConfig(): ParsedConfig {
     raw = JSON.parse(text) as RawConfig;
   }
 
-  // 2. Env vars override / fill gaps (same names as MCP version)
+  // 2. Env vars fill gaps where config file values are missing
   const env = process.env;
   const cloudType = raw.cloud_type ?? env.CLOUD_TYPE;
   if (!cloudType || (cloudType !== 's3' && cloudType !== 'webdav')) {
@@ -66,7 +66,8 @@ export function loadConfig(): ParsedConfig {
     const accessKey = s3.accessKey ?? env.S3_ACCESS_KEY;
     const secretKey = s3.secretKey ?? env.S3_SECRET_KEY;
     const region = s3.region ?? env.S3_REGION ?? 'auto';
-    const forcePathStyle = s3.forcePathStyle ?? parseBool(env.S3_FORCE_PATH_STYLE, false);
+    const forcePathStyle =
+      s3.forcePathStyle != null ? s3.forcePathStyle : parseBool(env.S3_FORCE_PATH_STYLE, false);
 
     if (!endpoint) fail('S3_ENDPOINT is required. Run `inbox-cli config init` first.');
     if (!bucket) fail('S3_BUCKET is required. Run `inbox-cli config init` first.');

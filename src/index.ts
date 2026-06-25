@@ -306,17 +306,6 @@ function main(): void {
     return;
   }
 
-  // Parse args for all other commands
-  // --tag can appear multiple times
-  const tagIndexes: number[] = [];
-  const cleanArgs: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--tag') {
-      tagIndexes.push(i);
-    }
-    cleanArgs.push(rest[i]);
-  }
-
   const baseOptions: Record<string, { type: 'string' | 'boolean' }> = {
     limit: { type: 'string' },
     since: { type: 'string' },
@@ -330,18 +319,17 @@ function main(): void {
     confirm: { type: 'boolean' },
   };
 
-  let tagValues: string[] | undefined;
-
-  if (tagIndexes.length > 0) {
-    // Parse with multiple for --tag
+  // --tag can appear multiple times, needs { multiple: true }
+  const hasTag = rest.includes('--tag');
+  if (hasTag) {
     const { values } = parseArgs({
       args: rest,
       options: { ...baseOptions, tag: { type: 'string', multiple: true } },
       allowNegative: true,
     });
-    tagValues = values.tag as string[] | undefined;
+    const tagArr = values.tag as string[] | undefined;
     delete (values as Record<string, unknown>).tag;
-    runCommand(command, values, tagValues).catch((e) => fail((e as Error).message));
+    runCommand(command, values, tagArr).catch((e) => fail((e as Error).message));
   } else {
     const { values } = parseArgs({
       args: rest,
