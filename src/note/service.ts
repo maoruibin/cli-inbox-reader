@@ -10,10 +10,69 @@ import { parseNote } from './parser.js';
 
 const PREVIEW_LEN = 200;
 
+/**
+ * Extract tags from note content, matching the Flutter app's behavior.
+ * Matches #tag, #parent/child/subchild, and Chinese tags (#标签).
+ * Returns full paths (e.g. "parent/child") for each tag found.
+ */
+export function extractTagsFromContent(content: string): string[] {
+  const regex = /#([\w\u4e00-\u9fa5]+(?:\/[\w\u4e00-\u9fa5]+)*)/g;
+  const tags = new Set<string>();
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(content)) !== null) {
+    tags.add(m[1]);
+  }
+  return Array.from(tags);
+}
+
+/**
+ * Merge explicit tags (--tag) with tags extracted from content.
+ * Deduplicates while preserving order (explicit tags first).
+ */
+function mergeTags(explicitTags: string[] | undefined, content: string): string[] {
+  const extracted = extractTagsFromContent(content);
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const t of explicitTags ?? []) {
+    if (!seen.has(t)) {
+      result.push(t);
+      seen.add(t);
+    }
+  }
+  for (const t of extracted) {
+    if (!seen.has(t)) {
+      result.push(t);
+      seen.add(t);
+    }
+  }
+  return result;
+}
+
 export interface NoteServiceOptions {
   cacheTtlMs: number;
   /** injected for tests */
   now?: () => number;
+}
+
+/**
+ * Thrown when a write conflicts with a newer remote version.
+ * The caller should re-fetch and retry (or abort and surface the conflict).
+ */
+export class ConflictError extends Error {
+  readonly remoteUpdatedAt: string;
+  readonly localUpdatedAt: string;
+  readonly noteId: string;
+
+  constructor(noteId: string, localUpdatedAt: string, remoteUpdatedAt: string) {
+    super(
+      `conflict: note ${noteId} was modified remotely at ${remoteUpdatedAt}, ` +
+      `but local copy was from ${localUpdatedAt}. Re-fetch and retry.`,
+    );
+    this.name = 'ConflictError';
+    this.noteId = noteId;
+    this.localUpdatedAt = localUpdatedAt;
+    this.remoteUpdatedAt = remoteUpdatedAt;
+  }
 }
 
 export class NoteService {
@@ -31,8 +90,27 @@ export class NoteService {
     this.now = opts.now ?? Date.now;
   }
 
-  invalidate(): void {
-    this.cache = null;
+ invalidate(): void {
+   this.cache = null;
+ }
+
+  /**
+   * Re-reads the note from cloud storage and throws ConflictError if
+   * the remote updated_at is newer than what we cached (another device wrote first).
+   * Pass the cached `existing` note — its updated_at is the baseline.
+   */
+  private async assertNoConflict(noteId: string, localUpdatedAt: string): Promise<void> {
+    const key = `${this.notesDir}/note-${noteId}.json`;
+    try {
+      const buf = await this.cloud.readNote(key);
+      const remote = parseNote(noteId, buf);
+      if (remote.meta.updated_at > localUpdatedAt) {
+        throw new ConflictError(noteId, localUpdatedAt, remote.meta.updated_at);
+      }
+    } catch (e) {
+      if (e instanceof ConflictError) throw e;
+      // If we can't read the remote (e.g. it was deleted), there's no conflict to worry about.
+    }
   }
 
   async fetchAll(): Promise<NoteJson[]> {
@@ -147,10 +225,10 @@ export class NoteService {
         device_id: 'mcp-inbox-reader',
       },
       content: {
-        content: params.content,
-        title: params.title ?? null,
-        tags: params.tags ?? [],
-        box: params.box ?? null,
+       content: params.content,
+       title: params.title ?? null,
+       tags: mergeTags(params.tags, params.content),
+       box: params.box ?? null,
         links: [],
         assets: [],
       },
@@ -190,28 +268,34 @@ export class NoteService {
     const existing = all[index];
     const now = new Date(this.now()).toISOString();
 
-    // Merge: user-provided fields override, everything else stays
-    const updated: NoteJson = {
-      ...existing,
-      meta: {
-        ...existing.meta,
-        updated_at: now,
-      },
-      content: {
-        ...existing.content,
-        content: params.content !== undefined ? params.content : existing.content.content,
-        title: params.title !== undefined ? params.title : existing.content.title,
-        tags: params.tags !== undefined ? params.tags : existing.content.tags,
-        box: params.box !== undefined ? params.box : existing.content.box,
-      },
-    };
+   // Merge: user-provided fields override, everything else stays
+   // Resolve final content first so we can extract tags from it
+   const finalContent = params.content !== undefined ? params.content : existing.content.content;
 
-    const key = `${this.notesDir}/note-${params.id}.json`;
-    const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
-    await this.cloud.writeNote(key, body);
+   const updated: NoteJson = {
+     ...existing,
+     meta: {
+       ...existing.meta,
+       updated_at: now,
+     },
+     content: {
+       ...existing.content,
+       content: params.content !== undefined ? params.content : existing.content.content,
+       title: params.title !== undefined ? params.title : existing.content.title,
+       tags: mergeTags(params.tags, finalContent),
+       box: params.box !== undefined ? params.box : existing.content.box,
+     },
+  };
 
-    // Update cache in place
-    if (this.cache) {
+   // Conflict detection: ensure no one else wrote to this note since we cached it
+   await this.assertNoConflict(params.id, existing.meta.updated_at);
+
+   const key = `${this.notesDir}/note-${params.id}.json`;
+   const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
+   await this.cloud.writeNote(key, body);
+
+   // Update cache in place
+   if (this.cache) {
       this.cache.notes[index] = updated;
     }
 
@@ -235,35 +319,31 @@ export class NoteService {
       return { id, deleted: false };
     }
 
-    const now = new Date(this.now()).toISOString();
-    const updated: NoteJson = {
-      ...existing,
-      meta: {
-        ...existing.meta,
-        updated_at: now,
-      },
-      content: {
-        ...existing.content,
-        content: '',
-        title: existing.content.title,
-        tags: existing.content.tags,
-        box: existing.content.box,
-      },
-      flags: {
-        ...existing.flags,
-        is_removed: true,
-      },
-    };
+   const now = new Date(this.now()).toISOString();
+   const updated: NoteJson = {
+     ...existing,
+     meta: {
+       ...existing.meta,
+       updated_at: now,
+     },
+     flags: {
+       ...existing.flags,
+       is_removed: true,
+     },
+  };
 
-    const key = `${this.notesDir}/note-${id}.json`;
-    const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
-    await this.cloud.writeNote(key, body);
+  // Conflict detection: ensure no one else wrote to this note since we cached it
+  await this.assertNoConflict(id, existing.meta.updated_at);
 
-    if (this.cache) {
-      this.cache.notes[index] = updated;
-    }
+   const key = `${this.notesDir}/note-${id}.json`;
+   const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
+   await this.cloud.writeNote(key, body);
 
-    return { id, deleted: true };
+   if (this.cache) {
+     this.cache.notes[index] = updated;
+   }
+
+   return { id, deleted: true };
   }
 
   private generateNoteId(): string {
