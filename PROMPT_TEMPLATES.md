@@ -9,10 +9,10 @@
 请帮我安装并配置 inBox 笔记读取器，按以下步骤执行：
 
 第 1 步 — 安装 CLI
-npm install -g cli-inbox-reader
+npm install -g gudong-inbox-cli
 
 第 2 步 — 配置云存储
-inbox-cli config init \
+gudong-inbox config init \
   --cloud-type s3 \
   --endpoint {endpoint} \
   --bucket {bucket} \
@@ -25,7 +25,7 @@ inbox-cli config init \
 注意：如果 --force-path-style 不适用于你的存储，去掉这个参数。
 
 第 3 步 — 验证连接
-inbox-cli config test
+gudong-inbox config test
 
 验证成功后，只需告诉我：
 > inBox 笔记已连接成功，共 N 条笔记。
@@ -51,10 +51,10 @@ inbox-cli config test
 请帮我安装并配置 inBox 笔记读取器，按以下步骤执行：
 
 第 1 步 — 安装 CLI
-npm install -g cli-inbox-reader
+npm install -g gudong-inbox-cli
 
 第 2 步 — 配置云存储
-inbox-cli config init \
+gudong-inbox config init \
   --cloud-type webdav \
   --url {address} \
   --username {account} \
@@ -62,7 +62,7 @@ inbox-cli config init \
   --work-dir inBox
 
 第 3 步 — 验证连接
-inbox-cli config test
+gudong-inbox config test
 
 验证成功后，只需告诉我：
 > inBox 笔记已连接成功，共 N 条笔记。
@@ -87,10 +87,10 @@ private fun buildS3Prompt(cfg: S3Cfg): String {
     return """请帮我安装并配置 inBox 笔记读取器，按以下步骤执行：
 
 第 1 步 — 安装 CLI
-npm install -g cli-inbox-reader
+npm install -g gudong-inbox-cli
 
 第 2 步 — 配置云存储
-inbox-cli config init \
+gudong-inbox config init \
   --cloud-type s3 \
   --endpoint ${cfg.endpoint} \
   --bucket ${cfg.bucket} \
@@ -100,7 +100,7 @@ inbox-cli config init \
   --work-dir inBox
 
 第 3 步 — 验证连接
-inbox-cli config test
+gudong-inbox config test
 
 验证成功后，只需告诉我：
 > inBox 笔记已连接成功，共 N 条笔记。
@@ -116,10 +116,10 @@ private fun buildWebDAVPrompt(cfg: WebDavCfg): String {
     return """请帮我安装并配置 inBox 笔记读取器，按以下步骤执行：
 
 第 1 步 — 安装 CLI
-npm install -g cli-inbox-reader
+npm install -g gudong-inbox-cli
 
 第 2 步 — 配置云存储
-inbox-cli config init \
+gudong-inbox config init \
   --cloud-type webdav \
   --url ${cfg.address} \
   --username ${cfg.account} \
@@ -127,7 +127,7 @@ inbox-cli config init \
   --work-dir inBox
 
 第 3 步 — 验证连接
-inbox-cli config test
+gudong-inbox config test
 
 验证成功后，只需告诉我：
 > inBox 笔记已连接成功，共 N 条笔记。

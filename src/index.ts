@@ -1,39 +1,42 @@
 #!/usr/bin/env node
 
 import { parseArgs } from 'node:util';
+import { createRequire } from 'node:module';
 import { loadConfig, saveConfig, configExists, getConfigPath } from './config.js';
 import { createCloudProvider, notesDirFor } from './cloud/factory.js';
 import { NoteService } from './note/service.js';
 
-const VERSION = '1.0.0';
+// Read version from package.json so it stays in sync automatically.
+const require = createRequire(import.meta.url);
+const VERSION: string = require('../package.json').version;
 
 function printHelp(): void {
   const text = `
-inbox-cli v${VERSION} — read and write your inBox notes from the command line.
+gudong-inbox v${VERSION} — read and write your inBox notes from the command line.
 
 Usage:
-  inbox-cli list [--limit N] [--since ISO] [--until ISO] [--field updated_at|created_at]
-  inbox-cli read --id <20-hex-id>
-  inbox-cli search --query "keyword" [--limit N]
-  inbox-cli tags
-  inbox-cli create --content "text" [--title "title"] [--tag tag1] [--tag tag2] [--box name]
-  inbox-cli update --id <id> [--content "text"] [--title "title"] [--tag tag1]
-  inbox-cli delete --id <id> --confirm
-  inbox-cli config init   Set up credentials (interactive or via flags)
-  inbox-cli config show   Show current config (secrets masked)
-  inbox-cli config test   Test connection to cloud storage
-  inbox-cli --version
-  inbox-cli --help
+  gudong-inbox list [--limit N] [--since ISO] [--until ISO] [--field updated_at|created_at]
+  gudong-inbox read --id <20-hex-id>
+  gudong-inbox search --query "keyword" [--limit N]
+  gudong-inbox tags
+  gudong-inbox create --content "text" [--title "title"] [--tag tag1] [--tag tag2] [--box name]
+  gudong-inbox update --id <id> [--content "text"] [--title "title"] [--tag tag1]
+  gudong-inbox delete --id <id> --confirm
+  gudong-inbox config init   Set up credentials (interactive or via flags)
+  gudong-inbox config show   Show current config (secrets masked)
+  gudong-inbox config test   Test connection to cloud storage
+  gudong-inbox --version
+  gudong-inbox --help
 
 Examples:
-  inbox-cli list --limit 5
-  inbox-cli list --since 2026-06-25T00:00:00+08:00 --field created_at
-  inbox-cli search --query "Flutter" --limit 10
-  inbox-cli read --id b10a4576df11401c8673
-  inbox-cli create --content "hello world" --title "test" --tag idea
+  gudong-inbox list --limit 5
+  gudong-inbox list --since 2026-06-25T00:00:00+08:00 --field created_at
+  gudong-inbox search --query "Flutter" --limit 10
+  gudong-inbox read --id b10a4576df11401c8673
+  gudong-inbox create --content "hello world" --title "test" --tag idea
 
 Config:
-  ~/.inbox-cli/config.json  (primary, created by \`config init\`)
+  ~/.gudong-inbox/config.json  (primary, created by \`config init\`)
   Environment variables     (fallback: CLOUD_TYPE, S3_ENDPOINT, S3_BUCKET, ...)
 `;
   console.log(text);
@@ -151,10 +154,10 @@ async function cmdConfigInit(args: Record<string, unknown>): Promise<void> {
   const cloudType = getArg(args, 'cloud-type') ?? getArg(args, 'cloud_type');
   if (!cloudType) {
     console.log(`
-inbox-cli config init
+gudong-inbox config init
 
 Usage:
-  inbox-cli config init --cloud-type s3 \\
+  gudong-inbox config init --cloud-type s3 \\
     --endpoint https://s3.example.com \\
     --bucket my-bucket \\
     --access-key AKID... \\
@@ -163,7 +166,7 @@ Usage:
     [--force-path-style] \\
     [--work-dir inBox]
 
-  inbox-cli config init --cloud-type webdav \\
+  gudong-inbox config init --cloud-type webdav \\
     --url https://dav.example.com/path \\
     --username user \\
     --password pass \\
@@ -207,7 +210,7 @@ Usage:
 
 async function cmdConfigShow(): Promise<void> {
  if (!configExists()) {
-    console.log('No config found. Run `inbox-cli config init` first.');
+    console.log('No config found. Run `gudong-inbox config init` first.');
     return;
   }
   const { readFileSync } = await import('node:fs');
@@ -245,7 +248,7 @@ async function cmdConfigTest(): Promise<void> {
 }
 
 function fail(msg: string): void {
-  console.error(`[inbox-cli] ${msg}`);
+  console.error(`[gudong-inbox] ${msg}`);
   process.exit(1);
 }
 
@@ -301,7 +304,7 @@ function main(): void {
     } else if (subCmd === 'test') {
       cmdConfigTest().catch((e) => fail((e as Error).message));
     } else {
-      console.log('Usage: inbox-cli config <init|show|test>');
+      console.log('Usage: gudong-inbox config <init|show|test>');
     }
     return;
   }

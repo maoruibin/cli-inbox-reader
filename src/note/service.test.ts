@@ -202,13 +202,25 @@ describe('NoteService', () => {
   });
 
   describe('updateNote', () => {
-    it('updates content and extracts tags', async () => {
+    it('updates content and preserves existing tags when --tag not given', async () => {
       await svc.updateNote({
         id: VALID_ID,
         content: 'updated #newtag content',
       });
       const note = await svc.readById(VALID_ID);
       expect(note!.content).toBe('updated #newtag content');
+      // Without explicit --tag, existing tags are preserved (#newtag is NOT auto-added)
+      expect(note!.tags).toEqual(['old']);
+    });
+
+    it('merges explicit tags with content-extracted tags when --tag given', async () => {
+      await svc.updateNote({
+        id: VALID_ID,
+        content: 'updated #newtag content',
+        tags: ['explicit'],
+      });
+      const note = await svc.readById(VALID_ID);
+      expect(note!.tags).toContain('explicit');
       expect(note!.tags).toContain('newtag');
     });
 
@@ -269,7 +281,51 @@ describe('NoteService', () => {
           content: 'remote change',
         }),
       );
-      await expect(cachedSvc2.deleteNote(VALID_ID)).rejects.toThrow(ConflictError);
+     await expect(cachedSvc2.deleteNote(VALID_ID)).rejects.toThrow(ConflictError);
+   });
+ });
+
+  describe('cache stays sorted after writes', () => {
+    it('createNote puts the new note at the front of cache', async () => {
+      const cachedSvc = new NoteService(cloud, 'inBox/notes', { cacheTtlMs: 60_000 });
+      await cachedSvc.fetchAll();
+
+      const result = await cachedSvc.createNote({ content: 'fresh note' });
+
+      // listRecent with limit 1 must return the freshly created note
+      const recent = await cachedSvc.listRecent({ limit: 1 });
+      expect(recent).toHaveLength(1);
+      expect(recent[0].id).toBe(result.id);
+    });
+
+    it('updateNote moves the updated note to the front of cache', async () => {
+      cloud = new MockCloud([
+        { id: 'a'.repeat(20), data: makeNoteJson('a'.repeat(20), { updated_at: '2026-06-01T00:00:00.000Z' }) },
+        { id: 'b'.repeat(20), data: makeNoteJson('b'.repeat(20), { updated_at: '2026-06-03T00:00:00.000Z' }) },
+      ]);
+      const cachedSvc = new NoteService(cloud, 'inBox/notes', { cacheTtlMs: 60_000 });
+      await cachedSvc.fetchAll();
+
+      await cachedSvc.updateNote({ id: 'a'.repeat(20), content: 'updated' });
+
+      const recent = await cachedSvc.listRecent({ limit: 1 });
+      expect(recent[0].id).toBe('a'.repeat(20));
+    });
+
+    it('deleteNote moves the soft-deleted note to the front of cache', async () => {
+      cloud = new MockCloud([
+        { id: 'a'.repeat(20), data: makeNoteJson('a'.repeat(20), { updated_at: '2026-06-01T00:00:00.000Z' }) },
+        { id: 'b'.repeat(20), data: makeNoteJson('b'.repeat(20), { updated_at: '2026-06-03T00:00:00.000Z' }) },
+      ]);
+      const cachedSvc = new NoteService(cloud, 'inBox/notes', { cacheTtlMs: 60_000 });
+      await cachedSvc.fetchAll();
+
+      await cachedSvc.deleteNote('a'.repeat(20));
+
+      // Soft-deleted note is at front of cache array
+      const allCached = await cachedSvc.fetchAll();
+      expect(allCached[0].id).toBe('a'.repeat(20));
+      expect(allCached[0].flags.is_removed).toBe(true);
     });
   });
 });

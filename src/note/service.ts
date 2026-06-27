@@ -6,6 +6,7 @@ import type {
   NoteSummary,
   TagCount,
 } from './types.js';
+import { toLocalTime } from './types.js';
 import { parseNote } from './parser.js';
 
 const PREVIEW_LEN = 200;
@@ -222,29 +223,32 @@ export class NoteService {
       meta: {
         created_at: now,
         updated_at: now,
-        device_id: 'mcp-inbox-reader',
-      },
-      content: {
-       content: params.content,
-       title: params.title ?? null,
-       tags: mergeTags(params.tags, params.content),
-       box: params.box ?? null,
-        links: [],
-        assets: [],
-      },
-      flags: {
-        is_removed: false,
-        is_top: false,
-        favorite: false,
-      },
-      parent_id: null,
-    };
-    const key = `${this.notesDir}/note-${id}.json`;
-    const body = Buffer.from(JSON.stringify(note, null, 2), 'utf-8');
-    await this.cloud.writeNote(key, body);
-    if (this.cache) {
-      this.cache.notes.push(note);
-    }
+        device_id: 'gudong-inbox-cli',
+    },
+    content: {
+     content: params.content,
+     title: params.title ?? null,
+     tags: mergeTags(params.tags, params.content),
+     box: params.box ?? null,
+      links: [],
+      assets: [],
+    },
+    flags: {
+      is_removed: false,
+      is_top: false,
+      favorite: false,
+    },
+    parent_id: null,
+  };
+  const key = `${this.notesDir}/note-${id}.json`;
+  const body = Buffer.from(JSON.stringify(note, null, 2), 'utf-8');
+  await this.cloud.writeNote(key, body);
+  if (this.cache) {
+      // Insert at front: loadAll sorts by updated_at desc, and this note is
+      // now the newest. Keeping the cache sorted prevents listRecent from
+      // slicing the freshly created note off the end.
+      this.cache.notes.unshift(note);
+  }
     return {
       id,
       title: note.content.title ?? null,
@@ -268,36 +272,45 @@ export class NoteService {
     const existing = all[index];
     const now = new Date(this.now()).toISOString();
 
-   // Merge: user-provided fields override, everything else stays
-   // Resolve final content first so we can extract tags from it
-   const finalContent = params.content !== undefined ? params.content : existing.content.content;
+  // Merge: user-provided fields override, everything else stays
+  // Resolve final content first so we can extract tags from it
+  const finalContent = params.content !== undefined ? params.content : existing.content.content;
 
-   const updated: NoteJson = {
-     ...existing,
-     meta: {
-       ...existing.meta,
-       updated_at: now,
-     },
-     content: {
-       ...existing.content,
-       content: params.content !== undefined ? params.content : existing.content.content,
-       title: params.title !== undefined ? params.title : existing.content.title,
-       tags: mergeTags(params.tags, finalContent),
-       box: params.box !== undefined ? params.box : existing.content.box,
-     },
-  };
+  // Tags: if the user passed explicit tags, merge them with content-extracted tags.
+  // If they did NOT pass tags, preserve existing tags instead of overwriting them
+  // with content-extracted tags (which would silently drop manually-set tags).
+  const finalTags =
+    params.tags !== undefined
+      ? mergeTags(params.tags, finalContent)
+      : existing.content.tags;
 
-   // Conflict detection: ensure no one else wrote to this note since we cached it
-   await this.assertNoConflict(params.id, existing.meta.updated_at);
+  const updated: NoteJson = {
+    ...existing,
+    meta: {
+      ...existing.meta,
+      updated_at: now,
+    },
+    content: {
+      ...existing.content,
+      content: params.content !== undefined ? params.content : existing.content.content,
+      title: params.title !== undefined ? params.title : existing.content.title,
+      tags: finalTags,
+      box: params.box !== undefined ? params.box : existing.content.box,
+    },
+ };
 
-   const key = `${this.notesDir}/note-${params.id}.json`;
-   const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
-   await this.cloud.writeNote(key, body);
+  // Conflict detection: ensure no one else wrote to this note since we cached it
+  await this.assertNoConflict(params.id, existing.meta.updated_at);
 
-   // Update cache in place
+  const key = `${this.notesDir}/note-${params.id}.json`;
+  const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
+  await this.cloud.writeNote(key, body);
+
+   // Update cache: move the updated note to the front (it's now the newest)
    if (this.cache) {
-      this.cache.notes[index] = updated;
-    }
+      this.cache.notes.splice(index, 1);
+      this.cache.notes.unshift(updated);
+   }
 
     return {
       id: params.id,
@@ -335,12 +348,14 @@ export class NoteService {
   // Conflict detection: ensure no one else wrote to this note since we cached it
   await this.assertNoConflict(id, existing.meta.updated_at);
 
-   const key = `${this.notesDir}/note-${id}.json`;
-   const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
-   await this.cloud.writeNote(key, body);
+  const key = `${this.notesDir}/note-${id}.json`;
+  const body = Buffer.from(JSON.stringify(updated, null, 2), 'utf-8');
+  await this.cloud.writeNote(key, body);
 
+   // Update cache: move the soft-deleted note to the front (updated_at is now)
    if (this.cache) {
-     this.cache.notes[index] = updated;
+     this.cache.notes.splice(index, 1);
+     this.cache.notes.unshift(updated);
    }
 
    return { id, deleted: true };
@@ -364,6 +379,7 @@ function toSummary(n: NoteJson): NoteSummary {
     id: n.id,
     title: n.content.title ?? null,
     updated_at: n.meta.updated_at,
+    updated_at_local: toLocalTime(n.meta.updated_at),
     tags: n.content.tags,
     content_preview: preview,
   };
@@ -386,6 +402,8 @@ function toDetail(n: NoteJson): NoteDetail {
     })),
     created_at: n.meta.created_at,
     updated_at: n.meta.updated_at,
+    created_at_local: toLocalTime(n.meta.created_at),
+    updated_at_local: toLocalTime(n.meta.updated_at),
     is_top: n.flags.is_top,
     favorite: n.flags.favorite,
     is_removed: n.flags.is_removed,

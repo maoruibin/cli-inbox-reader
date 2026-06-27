@@ -1,4 +1,4 @@
-# cli-inbox-reader
+# gudong-inbox-cli
 
 > CLI tool that lets AI agents read and write your inBox notes from S3/WebDAV. No MCP, no server, just a command.
 
@@ -12,10 +12,10 @@ Inspired by [Agently Mail](https://agent.qq.com) — the idea that a CLI + Skill
 
 ```bash
 # Install
-npm install -g cli-inbox-reader
+npm install -g gudong-inbox-cli
 
 # Configure (S3 example)
-inbox-cli config init \
+gudong-inbox config init \
   --cloud-type s3 \
   --endpoint https://s3.cn-south-1.qiniucs.com \
   --bucket my-bucket \
@@ -25,12 +25,12 @@ inbox-cli config init \
   --work-dir inBox
 
 # Verify
-inbox-cli config test
+gudong-inbox config test
 
 # Use
-inbox-cli list --limit 5
-inbox-cli search --query "Flutter"
-inbox-cli read --id b10a4576df11401c8673
+gudong-inbox list --limit 5
+gudong-inbox search --query "Flutter"
+gudong-inbox read --id b10a4576df11401c8673
 ```
 
 ## Commands
@@ -50,7 +50,7 @@ inbox-cli read --id b10a4576df11401c8673
 
 ## Config
 
-Config is stored at `~/.inbox-cli/config.json` (created by `config init`). Environment variables (`CLOUD_TYPE`, `S3_ENDPOINT`, etc.) work as fallback for compatibility with the MCP version.
+Config is stored at `~/.gudong-inbox/config.json` (created by `config init`). Environment variables (`CLOUD_TYPE`, `S3_ENDPOINT`, etc.) work as fallback for compatibility with the MCP version.
 
 ## Skill for AI Agents
 
@@ -58,32 +58,22 @@ A `skill/SKILL.md` is included. Install it to your AI agent's skill directory:
 
 ```bash
 # For Codex
-cp skill/SKILL.md ~/.codex/skills/inbox-reader/SKILL.md
+cp skill/SKILL.md ~/.codex/skills/gudong-inbox/SKILL.md
 ```
 
-Once installed, the AI agent will automatically discover the skill and know when to use `inbox-cli` commands — no MCP, no restart needed.
+Once installed, the AI agent will automatically discover the skill and know when to use `gudong-inbox` commands — no MCP, no restart needed.
 
 ## How it works
 
 ```
 AI agent (Codex / Claude / Cursor)
         ↓ exec_command
-  inbox-cli (standalone CLI process)
+  gudong-inbox (standalone CLI process)
         ↓ S3 ListObjects / WebDAV PROPFIND
   your cloud storage
 ```
 
 Each command is a standalone process that connects directly to your S3/WebDAV storage, reads inBox note JSON files, and outputs structured JSON. No persistent server, no protocol handshake, no startup failures to debug.
-
-## vs mcp-inbox-reader
-
-| | cli-inbox-reader (CLI + Skill) | mcp-inbox-reader (MCP) |
-|---|---|---|
-| Protocol | Plain shell commands | MCP stdio protocol |
-| Setup | `npm install -g` + `config init` | config.toml + app restart |
-| Activation | Immediate, new session works | Requires app restart |
-| Failure mode | Clear error message | Silent failure |
-| Performance | One process per call | Server stays resident with cache |
 
 ## License
 
