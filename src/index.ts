@@ -19,8 +19,12 @@ Usage:
   gudong-inbox read --id <20-hex-id>
   gudong-inbox search --query "keyword" [--limit N]
   gudong-inbox tags
-  gudong-inbox create --content "text" [--title "title"] [--tag tag1] [--tag tag2] [--box name]
-  gudong-inbox update --id <id> [--content "text"] [--title "title"] [--tag tag1]
+  gudong-inbox boxes
+  gudong-inbox box create --name "生活"
+  gudong-inbox box update --id <box-id> [--name "生活"] [--include-in-home true|false]
+  gudong-inbox box delete --id <box-id> --confirm
+  gudong-inbox create --content "text" [--title "title"] [--tag tag1] [--tag tag2] [--box name] [--box-id id]
+  gudong-inbox update --id <id> [--content "text"] [--title "title"] [--tag tag1] [--box name] [--box-id id]
   gudong-inbox delete --id <id> --confirm
   gudong-inbox config init   Set up credentials (interactive or via flags)
   gudong-inbox config show   Show current config (secrets masked)
@@ -76,6 +80,14 @@ function getArgBool(args: Record<string, unknown>, key: string): boolean {
   return v === true || v === 'true';
 }
 
+function getArgOptionalBool(args: Record<string, unknown>, key: string): boolean | undefined {
+  const v = args[key];
+  if (v === undefined) return undefined;
+  if (v === true || v === 'true') return true;
+  if (v === false || v === 'false') return false;
+  return undefined;
+}
+
 // --- command handlers ---
 
 async function cmdList(args: Record<string, unknown>): Promise<void> {
@@ -112,6 +124,43 @@ async function cmdTags(): Promise<void> {
   output({ count: tags.length, tags });
 }
 
+async function cmdBoxes(): Promise<void> {
+  const svc = getService();
+  output(await svc.listBoxes());
+}
+
+async function cmdBoxCreate(args: Record<string, unknown>): Promise<void> {
+  const name = getArg(args, 'name');
+  if (!name) return fail('--name is required');
+  const svc = getService();
+  const result = await svc.createBox(name);
+  output({ success: true, ...result });
+}
+
+async function cmdBoxUpdate(args: Record<string, unknown>): Promise<void> {
+  const id = getArg(args, 'id');
+  if (!id) return fail('--id is required');
+  const includeInHome =
+    getArgOptionalBool(args, 'include-in-home') ??
+    getArgOptionalBool(args, 'include_in_home');
+  const svc = getService();
+  const box = await svc.updateBox({
+    id,
+    name: getArg(args, 'name'),
+    includeInHome,
+  });
+  output({ success: true, box });
+}
+
+async function cmdBoxDelete(args: Record<string, unknown>): Promise<void> {
+  const id = getArg(args, 'id');
+  if (!id) return fail('--id is required');
+  if (!getArgBool(args, 'confirm')) return fail('--confirm is required to delete');
+  const svc = getService();
+  const result = await svc.deleteBox(id);
+  output({ success: true, ...result });
+}
+
 async function cmdCreate(args: Record<string, unknown>): Promise<void> {
   const content = getArg(args, 'content');
   if (!content) return fail('--content is required');
@@ -121,6 +170,7 @@ async function cmdCreate(args: Record<string, unknown>): Promise<void> {
     title: getArg(args, 'title'),
     tags: getArgArray(args, 'tag'),
     box: getArg(args, 'box'),
+    boxId: getArg(args, 'box-id') ?? getArg(args, 'box_id'),
   });
   output({ success: true, ...result });
 }
@@ -135,6 +185,7 @@ async function cmdUpdate(args: Record<string, unknown>): Promise<void> {
     title: getArg(args, 'title'),
     tags: getArgArray(args, 'tag'),
     box: getArg(args, 'box'),
+    boxId: getArg(args, 'box-id') ?? getArg(args, 'box_id'),
   });
   output({ success: true, ...result });
 }
@@ -309,6 +360,32 @@ function main(): void {
     return;
   }
 
+  if (command === 'box') {
+    const subCmd = rest[0] ?? '';
+    const boxArgs = rest.slice(1);
+    const { values } = parseArgs({
+      args: boxArgs,
+      options: {
+        id: { type: 'string' },
+        name: { type: 'string' },
+        'include-in-home': { type: 'string' },
+        include_in_home: { type: 'string' },
+        confirm: { type: 'boolean' },
+      },
+      allowNegative: true,
+    });
+    if (subCmd === 'create') {
+      cmdBoxCreate(values).catch((e) => fail((e as Error).message));
+    } else if (subCmd === 'update') {
+      cmdBoxUpdate(values).catch((e) => fail((e as Error).message));
+    } else if (subCmd === 'delete') {
+      cmdBoxDelete(values).catch((e) => fail((e as Error).message));
+    } else {
+      console.log('Usage: gudong-inbox box <create|update|delete>');
+    }
+    return;
+  }
+
   const baseOptions: Record<string, { type: 'string' | 'boolean' }> = {
     limit: { type: 'string' },
     since: { type: 'string' },
@@ -319,6 +396,8 @@ function main(): void {
     content: { type: 'string' },
     title: { type: 'string' },
     box: { type: 'string' },
+    'box-id': { type: 'string' },
+    box_id: { type: 'string' },
     confirm: { type: 'boolean' },
   };
 
@@ -350,6 +429,7 @@ async function runCommand(cmd: string, args: Record<string, unknown>, tags?: str
     case 'read': return cmdRead(args);
     case 'search': return cmdSearch(args);
     case 'tags': return cmdTags();
+    case 'boxes': return cmdBoxes();
     case 'create': return cmdCreate(args);
     case 'update': return cmdUpdate(args);
     case 'delete': return cmdDelete(args);

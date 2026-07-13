@@ -1,6 +1,6 @@
 {
   "name": "gudong-inbox-cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "CLI tool that lets AI agents read and write your inBox notes from S3/WebDAV. No MCP needed, just a command.",
   "type": "module",
   "bin": {
@@ -10,14 +10,15 @@
     "dist",
     "README.md",
     "LICENSE",
-    "skill"
+    "skills"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist",
+    "build": "npm run clean && tsc -p tsconfig.json && chmod +x dist/index.js",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
     "test": "vitest run",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm test && npm run build"
   },
   "keywords": [
     "inbox",

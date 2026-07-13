@@ -125,6 +125,46 @@ describe('parseNote', () => {
     expect(note.id).toBe(VALID_ID);
   });
 
+  it('parses ver=2 annotations', () => {
+    const json = makeNoteJson({
+      ver: 2,
+      annotations: [
+        {
+          id: 'c'.repeat(20),
+          content: 'first annotation',
+          title: 'Annotation Title',
+          tags: ['review'],
+          assets: [],
+          created_at: '2026-06-02T10:00:00.000Z',
+          updated_at: '2026-06-02T10:00:00.000Z',
+          is_removed: false,
+        },
+        {
+          id: 'd'.repeat(20),
+          content: 'second annotation',
+          created_at: '2026-06-02T11:00:00.000Z',
+          updated_at: '2026-06-02T11:00:00.000Z',
+        },
+      ],
+    });
+    const note = parseNote(VALID_ID, json);
+    const annotations = note.annotations ?? [];
+    expect(note.ver).toBe(2);
+    expect(annotations).toHaveLength(2);
+    expect(annotations[0].id).toBe('c'.repeat(20));
+    expect(annotations[0].content).toBe('first annotation');
+    expect(annotations[0].title).toBe('Annotation Title');
+    expect(annotations[0].tags).toEqual(['review']);
+    expect(annotations[0].is_removed).toBe(false);
+    expect(annotations[1].content).toBe('second annotation');
+  });
+
+  it('handles missing annotations field (ver=1)', () => {
+    const json = makeNoteJson({ ver: 1 });
+    const note = parseNote(VALID_ID, json);
+    expect(note.annotations).toEqual([]);
+  });
+
   it('falls back gracefully for unknown asset/storage types', () => {
     const json = makeNoteJson({
       content: {

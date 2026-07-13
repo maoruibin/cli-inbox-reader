@@ -13,8 +13,20 @@ function makeNoteJson(
     updated_at?: string;
     is_removed?: boolean;
     parent_id?: string | null;
+    box_id?: string | null;
+    box?: string | null;
   } = {},
 ): Buffer {
+  const content: Record<string, unknown> = {
+    content: overrides.content ?? 'hello world',
+    title: overrides.title ?? null,
+    tags: overrides.tags ?? [],
+    links: [],
+    assets: [],
+  };
+  // 只有显式传 box_id 才写入；不传时省略字段（模拟"真的无盒子"的笔记）
+  if (overrides.box_id !== undefined) content.box_id = overrides.box_id;
+  if (overrides.box !== undefined) content.box = overrides.box;
   return Buffer.from(
     JSON.stringify({
       id,
@@ -24,13 +36,7 @@ function makeNoteJson(
         updated_at: overrides.updated_at ?? '2026-06-02T00:00:00.000Z',
         device_id: 'test',
       },
-      content: {
-        content: overrides.content ?? 'hello world',
-        title: overrides.title ?? null,
-        tags: overrides.tags ?? [],
-        links: [],
-        assets: [],
-      },
+      content,
       flags: {
         is_removed: overrides.is_removed ?? false,
         is_top: false,
@@ -199,6 +205,155 @@ describe('NoteService', () => {
       const result = await svc.createNote({ content: 'test' });
       expect(result.id).toMatch(/^[a-f0-9]{20}$/);
     });
+
+    it('creates boxes.json and writes only stable box_id for boxed notes', async () => {
+      const result = await svc.createNote({ content: 'life note', box: '生活' });
+      const manifest = JSON.parse(cloud.store.get('inBox/boxes.json')!.toString('utf-8'));
+      const box = manifest.boxes.find((item: { name: string }) => item.name === '生活');
+      expect(box.box_id).toMatch(/^box-[a-f0-9]{20}$/);
+
+      const rawNote = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${result.id}.json`)!.toString('utf-8'),
+      );
+      expect(rawNote.content.box_id).toBe(box.box_id);
+      expect(rawNote.content.box).toBeUndefined();
+
+      const detail = await svc.readById(result.id);
+      expect(detail?.box_id).toBe(box.box_id);
+      expect(detail?.box).toBe('生活');
+    });
+
+    it('does NOT write box_id when no box is specified (no box-default-inbox)', async () => {
+      // sync README 规则：无盒子的根笔记不应写 box_id，也不应制造 box-default-inbox 历史兼容值。
+      const result = await svc.createNote({ content: 'plain note without box' });
+      const rawNote = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${result.id}.json`)!.toString('utf-8'),
+      );
+      expect(rawNote.content.box_id).toBeUndefined();
+      expect(rawNote.content.box).toBeUndefined();
+      // 也不应创建 boxes.json
+      expect(cloud.store.has('inBox/boxes.json')).toBe(false);
+    });
+
+    it('treats box-default-inbox / inBox as no-box (legacy compat values)', async () => {
+      // 传入历史兼容值时应按"无盒子"处理，不再制造这些值
+      const r1 = await svc.createNote({ content: 'a', boxId: 'box-default-inbox' });
+      const raw1 = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${r1.id}.json`)!.toString('utf-8'),
+      );
+      expect(raw1.content.box_id).toBeUndefined();
+
+      const r2 = await svc.createNote({ content: 'b', box: 'inBox' });
+      const raw2 = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${r2.id}.json`)!.toString('utf-8'),
+      );
+      expect(raw2.content.box_id).toBeUndefined();
+    });
+  });
+
+  describe('boxes', () => {
+    it('lists box counts from manifest and notes', async () => {
+      // 用全新的 cloud（不带 beforeEach 的 fixture），精确控制笔记数量
+      const freshCloud = new MockCloud();
+      const boxId = 'box-seed1234567890ab';
+      freshCloud.store.set(
+        'inBox/boxes.json',
+        Buffer.from(
+          JSON.stringify({
+            ver: 1,
+            updated_at: Date.now(),
+            boxes: [
+              {
+                box_id: boxId,
+                name: '生活',
+                include_in_home: true,
+                sort_index: 0,
+                is_default: false,
+                created_at: Date.now(),
+                updated_at: Date.now(),
+                deleted_at: null,
+              },
+            ],
+          }),
+        ),
+      );
+      // 一条带盒子的笔记 + 一条无盒子笔记
+      freshCloud.store.set(
+        `inBox/notes/note-${'d'.repeat(20)}.json`,
+        makeNoteJson('d'.repeat(20), { content: 'in box', box_id: boxId }),
+      );
+      freshCloud.store.set(
+        `inBox/notes/note-${'e'.repeat(20)}.json`,
+        makeNoteJson('e'.repeat(20), { content: 'no box' }),
+      );
+      const freshSvc = new NoteService(freshCloud, 'inBox/notes', { cacheTtlMs: 0 });
+
+      const boxes = await freshSvc.listBoxes();
+      const byName = new Map(boxes.boxes.map((box) => [box.name, box.count]));
+      expect(byName.get('生活')).toBe(1);
+      // 无盒子笔记归到默认盒子展示（inBox），仅用于 UI 聚合
+      expect(byName.get('inBox')).toBe(1);
+    });
+
+    it('keeps legacy content.box names visible when boxes.json does not have the box', async () => {
+      const freshCloud = new MockCloud([
+        {
+          id: 'f'.repeat(20),
+          data: makeNoteJson('f'.repeat(20), { content: 'legacy', box: '旧盒子' }),
+        },
+      ]);
+      const freshSvc = new NoteService(freshCloud, 'inBox/notes', { cacheTtlMs: 0 });
+
+      const detail = await freshSvc.readById('f'.repeat(20));
+      expect(detail?.box).toBe('旧盒子');
+      expect(detail?.box_id).toBeNull();
+
+      const boxes = await freshSvc.listBoxes();
+      const legacy = boxes.boxes.find((box) => box.name === '旧盒子');
+      expect(legacy?.count).toBe(1);
+      expect(legacy?.box_id).toBeNull();
+      expect(legacy?.is_legacy).toBe(true);
+    });
+
+    it('does NOT write default box into boxes.json when creating a box', async () => {
+      await svc.createBox('工作');
+      const manifest = JSON.parse(cloud.store.get('inBox/boxes.json')!.toString('utf-8'));
+      // boxes.json 不应包含 box-default-inbox（sync README 规则）
+      expect(manifest.boxes.find((b: { box_id: string }) => b.box_id === 'box-default-inbox')).toBeUndefined();
+      expect(manifest.boxes.find((b: { name: string }) => b.name === '工作')).toBeDefined();
+    });
+
+    it('deletes a box by tombstone and turns its notes into no-box', async () => {
+      const created = await svc.createBox('生活');
+      await svc.createNote({ content: 'life', boxId: created.box.box_id });
+
+      const result = await svc.deleteBox(created.box.box_id);
+      expect(result.deleted).toBe(true);
+      expect(result.moved_notes).toBe(1);
+
+      const boxes = await svc.listBoxes();
+      expect(boxes.boxes.find((box) => box.name === '生活')).toBeUndefined();
+
+      const manifest = JSON.parse(cloud.store.get('inBox/boxes.json')!.toString('utf-8'));
+      const tombstone = manifest.boxes.find((item: { box_id: string }) => item.box_id === created.box.box_id);
+      expect(tombstone.deleted_at).toBeTypeOf('number');
+
+      // sync README：盒子删除时笔记变为无盒子（不是移到默认盒子）
+      let lifeNoteRaw: { content?: { box_id?: string } } | null = null;
+      for (const key of cloud.store.keys()) {
+        if (!key.startsWith('inBox/notes/note-')) continue;
+        const parsed = JSON.parse(cloud.store.get(key)!.toString('utf-8'));
+        if (parsed.content?.content === 'life') lifeNoteRaw = parsed;
+      }
+      expect(lifeNoteRaw).not.toBeNull();
+      expect(lifeNoteRaw!.content?.box_id).toBeUndefined();
+    });
+
+    it('does not treat a corrupt boxes.json as an empty manifest', async () => {
+      cloud.store.set('inBox/boxes.json', Buffer.from('{ bad json', 'utf-8'));
+
+      await expect(svc.createBox('不会覆盖')).rejects.toThrow('failed to read inBox/boxes.json');
+    });
   });
 
   describe('updateNote', () => {
@@ -229,6 +384,49 @@ describe('NoteService', () => {
       const note = await svc.readById(VALID_ID);
       expect(note!.title).toBe('New Title');
       expect(note!.content).toBe('hello world');
+    });
+
+    it('preserves existing box_id when --box is not given', async () => {
+      // seed 一条带 box_id 的笔记
+      const boxId = 'box-update0123456789';
+      cloud.store.set(
+        `inBox/notes/note-${VALID_ID}.json`,
+        makeNoteJson(VALID_ID, { content: 'original', box_id: boxId }),
+      );
+      svc = new NoteService(cloud, 'inBox/notes', { cacheTtlMs: 0 });
+
+      await svc.updateNote({ id: VALID_ID, content: 'changed' });
+
+      // 原始 JSON 里的 box_id 应该原样保留
+      const raw = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${VALID_ID}.json`)!.toString('utf-8'),
+      );
+      expect(raw.content.box_id).toBe(boxId);
+    });
+
+    it('does not synthesize box_id when updating a no-box note without --box', async () => {
+      // VALID_ID fixture 没带 box_id；update 后也不应冒出 box-default-inbox
+      await svc.updateNote({ id: VALID_ID, content: 'changed' });
+      const raw = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${VALID_ID}.json`)!.toString('utf-8'),
+      );
+      expect(raw.content.box_id).toBeUndefined();
+    });
+
+    it('preserves legacy content.box when --box is not given', async () => {
+      cloud.store.set(
+        `inBox/notes/note-${VALID_ID}.json`,
+        makeNoteJson(VALID_ID, { content: 'legacy original', box: '旧盒子' }),
+      );
+      svc = new NoteService(cloud, 'inBox/notes', { cacheTtlMs: 0 });
+
+      await svc.updateNote({ id: VALID_ID, content: 'legacy changed' });
+
+      const raw = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${VALID_ID}.json`)!.toString('utf-8'),
+      );
+      expect(raw.content.box).toBe('旧盒子');
+      expect(raw.content.box_id).toBeUndefined();
     });
 
     it('throws ConflictError when remote is newer', async () => {

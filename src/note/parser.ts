@@ -5,6 +5,7 @@ import type {
   NoteJson,
   NoteLink,
   NoteMeta,
+  NoteAnnotation,
   AssetType,
   AssetStorageType,
 } from './types.js';
@@ -107,6 +108,7 @@ export function parseNote(id: string, raw: Buffer | string): NoteJson {
     tags: asStringArray(contentSrc.tags),
     links,
     assets,
+    box_id: strOrNull(contentSrc.box_id),
     box: strOrNull(contentSrc.box),
   };
 
@@ -122,12 +124,41 @@ export function parseNote(id: string, raw: Buffer | string): NoteJson {
       ? parentIdRaw
       : null;
 
+  // ver=2: 解析 annotations 字段
+  const annotationsRaw = Array.isArray(d.annotations) ? d.annotations : [];
+  const annotations: NoteAnnotation[] = annotationsRaw
+    .map((raw: unknown) => parseAnnotation(raw))
+    .filter((a: NoteAnnotation | null): a is NoteAnnotation => a !== null);
+
   return {
     id,
     ver: num(d.ver, 1),
     meta,
     content,
     flags,
+    annotations,
     parent_id,
+  };
+}
+
+function parseAnnotation(raw: unknown): NoteAnnotation | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = str(obj.id);
+  if (!id) return null;
+
+  const assets = Array.isArray(obj.assets)
+    ? (obj.assets.map(parseAsset).filter((a): a is NoteAsset => a !== null) as NoteAsset[])
+    : [];
+
+  return {
+    id,
+    content: str(obj.content),
+    title: strOrNull(obj.title),
+    tags: asStringArray(obj.tags),
+    assets,
+    created_at: str(obj.created_at),
+    updated_at: str(obj.updated_at),
+    is_removed: bool(obj.is_removed, false),
   };
 }
