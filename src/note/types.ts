@@ -55,6 +55,7 @@ export interface NoteAnnotation {
   content: string;
   title?: string | null;
   tags?: string[];
+  links?: NoteLink[];   // 批注双向链接（对齐 Android NoteAnnotation.links）
   assets?: NoteAsset[];
   created_at: string;   // ISO 8601 UTC
   updated_at: string;   // ISO 8601 UTC

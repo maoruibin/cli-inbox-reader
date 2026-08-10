@@ -151,11 +151,16 @@ function parseAnnotation(raw: unknown): NoteAnnotation | null {
     ? (obj.assets.map(parseAsset).filter((a): a is NoteAsset => a !== null) as NoteAsset[])
     : [];
 
+  const links = Array.isArray(obj.links)
+    ? (obj.links.map(parseLink).filter((l): l is NoteLink => l !== null) as NoteLink[])
+    : [];
+
   return {
     id,
     content: str(obj.content),
     title: strOrNull(obj.title),
     tags: asStringArray(obj.tags),
+    links,
     assets,
     created_at: str(obj.created_at),
     updated_at: str(obj.updated_at),
