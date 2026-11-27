@@ -1,6 +1,6 @@
 {
   "name": "gudong-inbox-cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "CLI tool that lets AI agents read and write your inBox notes from S3/WebDAV. No MCP needed, just a command.",
   "type": "module",
   "bin": {
