@@ -431,8 +431,21 @@ export class NoteService {
     tags?: string[];
     box?: string | null;
     boxId?: string | null;
+    createdAt?: string | null;
   }): Promise<{ id: string; title: string | null; updated_at: string }> {
     const now = new Date(this.now()).toISOString();
+    // --created-at: 自定义笔记时间（如发布时间）。任意 Date.parse 可解析值统一转 ISO UTC；
+    // updated_at 仍取当前时刻，冲突检测语义不变。非法值直接报错不写云。
+    let createdAt = now;
+    if (params.createdAt != null && params.createdAt !== '') {
+      const ms = Date.parse(params.createdAt);
+      if (Number.isNaN(ms)) {
+        throw new Error(
+          `invalid created_at: "${params.createdAt}" (expect ISO 8601, e.g. 2026-11-01T09:00:00+08:00)`,
+        );
+      }
+      createdAt = new Date(ms).toISOString();
+    }
     const id = this.generateNoteId();
     const box = await this.resolveBox({ box: params.box, boxId: params.boxId });
     // sync README 规则：无盒子的根笔记不写 box_id（也不制造 box-default-inbox 历史兼容值）。
@@ -441,7 +454,7 @@ export class NoteService {
       id,
       ver: 2,
       meta: {
-        created_at: now,
+        created_at: createdAt,
         updated_at: now,
         device_id: 'gudong-inbox-cli',
       },

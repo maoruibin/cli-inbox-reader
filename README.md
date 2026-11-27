@@ -48,7 +48,7 @@ gudong-inbox boxes
 | `box create` | Create a new box by name |
 | `box update` | Rename a box or change whether it appears on home |
 | `box delete` | Delete a box and move its notes to no-box (requires --confirm) |
-| `create` | Create a new note |
+| `create` | Create a new note (`--created-at ISO` sets the note time, e.g. a publish time) |
 | `update` | Partially update an existing note |
 | `delete` | Soft-delete a note (requires --confirm) |
 | `config init` | Set up cloud storage credentials |

@@ -249,6 +249,27 @@ describe('NoteService', () => {
       );
       expect(raw2.content.box_id).toBeUndefined();
     });
+
+    it('writes meta.created_at from createdAt converted to ISO UTC', async () => {
+      const result = await svc.createNote({
+        content: 'published note',
+        createdAt: '2026-11-01T09:00:00+08:00',
+      });
+      const rawNote = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${result.id}.json`)!.toString('utf-8'),
+      );
+      expect(rawNote.meta.created_at).toBe('2026-11-01T01:00:00.000Z');
+      // updated_at 仍取当前时刻（冲突检测语义不变），不跟随 created_at
+      expect(rawNote.meta.updated_at).not.toBe(rawNote.meta.created_at);
+    });
+
+    it('rejects an invalid createdAt without writing to cloud', async () => {
+      await expect(
+        svc.createNote({ content: 'x', createdAt: 'not-a-date' }),
+      ).rejects.toThrow(/invalid created_at/);
+      // 只有种子笔记一条，失败路径不产生新云端文件
+      expect(cloud.store.size).toBe(1);
+    });
   });
 
   describe('boxes', () => {
@@ -384,6 +405,19 @@ describe('NoteService', () => {
       const note = await svc.readById(VALID_ID);
       expect(note!.title).toBe('New Title');
       expect(note!.content).toBe('hello world');
+    });
+
+    it('preserves custom created_at when updating', async () => {
+      // create 时用 --created-at 写入的自定义时间，update 后不被覆盖
+      const created = await svc.createNote({
+        content: 'original',
+        createdAt: '2026-11-01T09:00:00+08:00',
+      });
+      await svc.updateNote({ id: created.id, content: 'edited' });
+      const raw = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${created.id}.json`)!.toString('utf-8'),
+      );
+      expect(raw.meta.created_at).toBe('2026-11-01T01:00:00.000Z');
     });
 
     it('preserves existing box_id when --box is not given', async () => {
