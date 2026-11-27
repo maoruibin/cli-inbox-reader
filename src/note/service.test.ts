@@ -420,6 +420,31 @@ describe('NoteService', () => {
       expect(raw.meta.created_at).toBe('2026-11-01T01:00:00.000Z');
     });
 
+    it('rewrites meta.created_at when createdAt is given', async () => {
+      // update 显式传 createdAt → 覆盖为 ISO UTC；updated_at 仍是当前时刻
+      await svc.updateNote({
+        id: VALID_ID,
+        createdAt: '2026-11-01T09:00:00+08:00',
+      });
+      const raw = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${VALID_ID}.json`)!.toString('utf-8'),
+      );
+      expect(raw.meta.created_at).toBe('2026-11-01T01:00:00.000Z');
+      expect(raw.meta.updated_at).not.toBe(raw.meta.created_at);
+    });
+
+    it('rejects an invalid createdAt without touching the note', async () => {
+      await expect(
+        svc.updateNote({ id: VALID_ID, createdAt: 'nope' }),
+      ).rejects.toThrow(/invalid created_at/);
+      // 失败路径零副作用：笔记内容与时间原样保留
+      const raw = JSON.parse(
+        cloud.store.get(`inBox/notes/note-${VALID_ID}.json`)!.toString('utf-8'),
+      );
+      expect(raw.meta.created_at).toBe('2026-06-01T00:00:00.000Z');
+      expect(raw.meta.updated_at).toBe('2026-06-02T00:00:00.000Z');
+    });
+
     it('preserves existing box_id when --box is not given', async () => {
       // seed 一条带 box_id 的笔记
       const boxId = 'box-update0123456789';

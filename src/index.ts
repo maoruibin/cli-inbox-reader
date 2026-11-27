@@ -24,7 +24,7 @@ Usage:
   gudong-inbox box update --id <box-id> [--name "生活"] [--include-in-home true|false]
   gudong-inbox box delete --id <box-id> --confirm
   gudong-inbox create --content "text" [--title "title"] [--tag tag1] [--tag tag2] [--box name] [--box-id id] [--created-at ISO]
-  gudong-inbox update --id <id> [--content "text"] [--title "title"] [--tag tag1] [--box name] [--box-id id]
+  gudong-inbox update --id <id> [--content "text"] [--title "title"] [--tag tag1] [--box name] [--box-id id] [--created-at ISO]
   gudong-inbox delete --id <id> --confirm
   gudong-inbox config init   Set up credentials (interactive or via flags)
   gudong-inbox config show   Show current config (secrets masked)
@@ -39,6 +39,7 @@ Examples:
   gudong-inbox read --id b10a4576df11401c8673
   gudong-inbox create --content "hello world" --title "test" --tag idea
   gudong-inbox create --content "文章发布" --created-at "2026-11-01T09:00:00+08:00"   # 笔记时间=发布时间
+  gudong-inbox update --id b10a4576df11401c8673 --created-at "2026-11-01T09:00:00+08:00"   # 改已有笔记的时间
 
 Config:
   ~/.gudong-inbox/config.json  (primary, created by \`config init\`)
@@ -188,6 +189,7 @@ async function cmdUpdate(args: Record<string, unknown>): Promise<void> {
     tags: getArgArray(args, 'tag'),
     box: getArg(args, 'box'),
     boxId: getArg(args, 'box-id') ?? getArg(args, 'box_id'),
+    createdAt: getArg(args, 'created-at') ?? getArg(args, 'created_at'),
   });
   output({ success: true, ...result });
 }

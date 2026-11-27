@@ -61,7 +61,7 @@ gudong-inbox list --since 2026-06-25T00:00:00+08:00 --field created_at
 **盒子规则**：默认无盒子。只有显式传 `--box` 才会给笔记指定盒子；不传时笔记就是真的无盒子（不会写入 `box-default-inbox` 这种历史值）。盒子本身可多端同步，新建/重命名/删除盒子也会同步到云端。
 
 ### update
-`--id`（必填）、`--content`、`--title`、`--tag`、`--box`、`--box-id`（只改传入的字段）
+`--id`（必填）、`--content`、`--title`、`--tag`、`--box`、`--box-id`、`--created-at`（可选，ISO 8601 时间；修改已有笔记的时间，只改传入的字段）
 
 传 `--box` 会改变笔记所属盒子；不传时保留原盒子归属不变。
 

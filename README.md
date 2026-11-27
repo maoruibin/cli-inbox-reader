@@ -49,7 +49,7 @@ gudong-inbox boxes
 | `box update` | Rename a box or change whether it appears on home |
 | `box delete` | Delete a box and move its notes to no-box (requires --confirm) |
 | `create` | Create a new note (`--created-at ISO` sets the note time, e.g. a publish time) |
-| `update` | Partially update an existing note |
+| `update` | Partially update an existing note (`--created-at ISO` changes the note time) |
 | `delete` | Soft-delete a note (requires --confirm) |
 | `config init` | Set up cloud storage credentials |
 | `config show` | Show current config (secrets masked) |

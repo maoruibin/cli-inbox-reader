@@ -496,7 +496,19 @@ export class NoteService {
     tags?: string[];
     box?: string | null;
     boxId?: string | null;
+    createdAt?: string | null;
   }): Promise<{ id: string; title: string | null; updated_at: string }> {
+    // --created-at: 修改已有笔记时间。校验前置——非法值在触碰云端前直接报错，失败零副作用。
+    let createdAtOverride: string | null = null;
+    if (params.createdAt != null && params.createdAt !== '') {
+      const ms = Date.parse(params.createdAt);
+      if (Number.isNaN(ms)) {
+        throw new Error(
+          `invalid created_at: "${params.createdAt}" (expect ISO 8601, e.g. 2026-11-01T09:00:00+08:00)`,
+        );
+      }
+      createdAtOverride = new Date(ms).toISOString();
+    }
     const all = await this.fetchAll();
     const index = all.findIndex((n) => n.id === params.id);
     if (index === -1) {
@@ -547,6 +559,8 @@ export class NoteService {
       meta: {
         ...existing.meta,
         updated_at: now,
+        // 显式传 createdAt 才覆盖；不传走 ...existing.meta 原样保留
+        ...(createdAtOverride ? { created_at: createdAtOverride } : {}),
       },
       content: updatedContent,
     };
