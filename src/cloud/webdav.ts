@@ -14,6 +14,7 @@ interface WebdavFileItem {
   basename: string;
   lastmod?: string;
   size?: number;
+  etag?: string;
 }
 
 export class WebdavProvider implements CloudProvider {
@@ -41,6 +42,7 @@ export class WebdavProvider implements CloudProvider {
         key: item.filename,
         lastModified: item.lastmod ? new Date(item.lastmod) : undefined,
         size: item.size,
+        etag: item.etag,
       });
     }
     return out;

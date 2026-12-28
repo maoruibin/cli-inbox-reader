@@ -126,6 +126,10 @@ export function getConfigPath(): string {
   return CONFIG_FILE;
 }
 
+export function getConfigDir(): string {
+  return CONFIG_DIR;
+}
+
 /**
  * Auto-prepend https:// if the endpoint is missing a protocol.
  * This prevents the "Invalid URL" error that plagued the MCP version.

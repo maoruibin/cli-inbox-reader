@@ -2,7 +2,7 @@
 
 import { parseArgs } from 'node:util';
 import { createRequire } from 'node:module';
-import { loadConfig, saveConfig, configExists, getConfigPath } from './config.js';
+import { loadConfig, saveConfig, configExists, getConfigPath, getConfigDir } from './config.js';
 import { createCloudProvider, notesDirFor } from './cloud/factory.js';
 import { NoteService } from './note/service.js';
 
@@ -56,7 +56,7 @@ function getService(): NoteService {
   const cfg = loadConfig();
   const cloud = createCloudProvider(cfg);
   const dir = notesDirFor(cfg.workDir, cfg.cloudType);
-  return new NoteService(cloud, dir, { cacheTtlMs: cfg.cacheTtlMs });
+  return new NoteService(cloud, dir, { cacheTtlMs: cfg.cacheTtlMs, cacheDir: getConfigDir() });
 }
 
 // --- helpers for parseArgs ---

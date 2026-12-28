@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import type { CloudProvider } from '../cloud/types.js';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CloudProvider, NoteFile } from '../cloud/types.js';
 import type {
   BoxMeta,
   BoxesManifest,
@@ -56,9 +58,25 @@ function mergeTags(explicitTags: string[] | undefined, content: string): string[
 
 export interface NoteServiceOptions {
   cacheTtlMs: number;
+  /** Optional directory for persistent incremental cache.json (matches xiexia/moushi CLIs). */
+  cacheDir?: string;
   /** injected for tests */
   now?: () => number;
 }
+
+interface DiskCacheEntry {
+  etag?: string;
+  lastModified?: number;
+  size?: number;
+  note: NoteJson;
+}
+
+interface DiskCacheFile {
+  version: number;
+  files: Record<string, DiskCacheEntry>;
+}
+
+const FETCH_CONCURRENCY = 10;
 
 /**
  * Thrown when a write conflicts with a newer remote version.
@@ -85,6 +103,7 @@ export class NoteService {
   private cache: { ts: number; notes: NoteJson[] } | null = null;
   private readonly ttlMs: number;
   private readonly now: () => number;
+  private readonly cachePath: string | null;
   private inflight: Promise<NoteJson[]> | null = null;
 
   constructor(
@@ -94,6 +113,45 @@ export class NoteService {
   ) {
     this.ttlMs = opts.cacheTtlMs;
     this.now = opts.now ?? Date.now;
+    this.cachePath = opts.cacheDir ? join(opts.cacheDir, 'cache.json') : null;
+  }
+
+  private loadDiskCache(): DiskCacheFile {
+    if (!this.cachePath || !existsSync(this.cachePath)) {
+      return { version: 1, files: {} };
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(this.cachePath, 'utf-8')) as DiskCacheFile;
+      if (parsed && typeof parsed.files === 'object' && parsed.files !== null) {
+        return { version: 1, files: parsed.files };
+      }
+    } catch {
+      // Corrupt cache — rebuild transparently
+    }
+    return { version: 1, files: {} };
+  }
+
+  private saveDiskCache(cache: DiskCacheFile): void {
+    if (!this.cachePath) return;
+    try {
+      const dir = join(this.cachePath, '..');
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+      const tmp = `${this.cachePath}.tmp.${process.pid}`;
+      writeFileSync(tmp, JSON.stringify(cache), 'utf-8');
+      renameSync(tmp, this.cachePath);
+    } catch {
+      // Non-fatal cache write failure
+    }
+  }
+
+  private fingerprintMatch(cached: DiskCacheEntry | undefined, f: NoteFile): boolean {
+    if (!cached) return false;
+    if (f.etag && cached.etag) return f.etag === cached.etag;
+    const remoteMs = f.lastModified ? f.lastModified.getTime() : undefined;
+    if (remoteMs !== undefined && cached.lastModified !== undefined) {
+      return remoteMs === cached.lastModified && (f.size === undefined || cached.size === f.size);
+    }
+    return false;
   }
 
   invalidate(): void {
@@ -340,21 +398,57 @@ export class NoteService {
 
   private async loadAll(): Promise<NoteJson[]> {
     const files = await this.cloud.listNotes(this.notesDir);
+    const diskCache = this.loadDiskCache();
+    const nextFiles: Record<string, DiskCacheEntry> = {};
     const notes: NoteJson[] = [];
+    const missing: NoteFile[] = [];
+
     for (const f of files) {
-      try {
-        const buf = await this.cloud.readNote(f.key);
-        const note = parseNote(f.id, buf);
-        if (!note.meta.updated_at) {
-          if (f.lastModified) note.meta.updated_at = f.lastModified.toISOString();
-        }
-        notes.push(note);
-      } catch (err) {
-        process.stderr.write(
-          `[warn] skip ${f.key}: ${(err as Error).message}\n`,
-        );
+      const cached = diskCache.files[f.id];
+      if (this.fingerprintMatch(cached, f)) {
+        nextFiles[f.id] = cached!;
+        notes.push(cached!.note);
+      } else {
+        missing.push(f);
       }
     }
+
+    let dirty = Object.keys(diskCache.files).length !== files.length - missing.length;
+    if (missing.length > 0) {
+      dirty = true;
+      let cursor = 0;
+      const workerCount = Math.min(FETCH_CONCURRENCY, missing.length);
+      const workers = Array.from({ length: workerCount }, async () => {
+        while (cursor < missing.length) {
+          const idx = cursor++;
+          const f = missing[idx];
+          try {
+            const buf = await this.cloud.readNote(f.key);
+            const note = parseNote(f.id, buf);
+            if (!note.meta.updated_at && f.lastModified) {
+              note.meta.updated_at = f.lastModified.toISOString();
+            }
+            nextFiles[f.id] = {
+              etag: f.etag,
+              lastModified: f.lastModified ? f.lastModified.getTime() : undefined,
+              size: f.size,
+              note,
+            };
+            notes.push(note);
+          } catch (err) {
+            process.stderr.write(
+              `[warn] skip ${f.key}: ${(err as Error).message}\n`,
+            );
+          }
+        }
+      });
+      await Promise.all(workers);
+    }
+
+    if (dirty && this.cachePath) {
+      this.saveDiskCache({ version: 1, files: nextFiles });
+    }
+
     // ver=1 兼容：过滤掉 parent_id 不为空的散落批注文件
     // ver=2 中批注已内联到父笔记的 annotations 字段
     const filtered = notes.filter((n) => !n.parent_id);

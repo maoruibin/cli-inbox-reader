@@ -56,6 +56,7 @@ export class S3Provider implements CloudProvider {
           key: obj.Key,
           lastModified: obj.LastModified,
           size: obj.Size,
+          etag: obj.ETag,
         });
       }
       token = res.IsTruncated ? res.NextContinuationToken : undefined;

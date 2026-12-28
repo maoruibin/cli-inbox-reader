@@ -3,6 +3,7 @@ export interface NoteFile {
   key: string;
   lastModified?: Date;
   size?: number;
+  etag?: string;
 }
 
 export interface CloudProvider {
